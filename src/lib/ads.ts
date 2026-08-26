@@ -173,6 +173,18 @@ export function listAllAds(filter?: { status?: AdStatus; size?: AdSize }): AdWit
   }));
 }
 
+/**
+ * Ads that belong in the printed book: paid and payment-due normally, or
+ * paid only when the boosters want a "what we've actually been paid for"
+ * run. Shared by the admin page, the book preview, and the PDF/PNG export so
+ * all three always agree on which ads make the cut and in what order.
+ */
+export function listProgramAds(paidOnly?: boolean): AdWithOwner[] {
+  return listAllAds().filter((a) =>
+    paidOnly ? a.status === 'paid' : a.status === 'paid' || a.status === 'submitted'
+  );
+}
+
 export interface AdPatch {
   layoutId?: string;
   backgroundId?: string;

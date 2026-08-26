@@ -28,6 +28,28 @@ export const SCHOOL = {
   ],
 } as const;
 
+/**
+ * Non-ad pages that belong in the printed book alongside the sold ad space —
+ * covers, rosters, schedules, whatever the boosters lay out separately.
+ * `renderProgramPdf` stamps one labelled placeholder page for each of these
+ * around the ad sheets, in this order, so the file handed to the printer
+ * already has a page to hold — see lib/pdfPlaceholder.ts. Only in the main
+ * "Program PDF" download: not the paid-only export, the browser preview, or
+ * the individual page downloads, which stay ad sheets only.
+ */
+export const PROGRAM_PLACEHOLDERS = {
+  before: [
+    'Front Cover',
+    'Roster and Team Photo - Boys',
+    'Roster and Team Photo - Girls',
+    'Schedules - Both',
+    'Coaches - Both',
+    'Senior Team Photo and Profiles - Boys',
+    'Senior Team Photo and Profiles - Girls',
+  ],
+  after: ['Corporate Ads', 'Back Cover'],
+} as const;
+
 export type AdSize = 'full' | 'half' | 'quarter';
 
 export const AD_SIZES: Record<

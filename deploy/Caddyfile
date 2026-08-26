@@ -7,11 +7,13 @@
 	encode zstd gzip
 
 	reverse_proxy app:3000 {
-		# A full-page 300 DPI render can take the better part of a minute, and
-		# the whole-program PDF longer than that. The default would cut it off.
+		# A full-page 300 DPI render can take the better part of a minute. The
+		# whole-program PDF renders and merges one sheet at a time (see
+		# lib/render.ts) so it no longer needs the whole budget in one request,
+		# but this stays generous as headroom for a big book on a slow VM.
 		transport http {
-			read_timeout 300s
-			write_timeout 300s
+			read_timeout 600s
+			write_timeout 600s
 		}
 	}
 }

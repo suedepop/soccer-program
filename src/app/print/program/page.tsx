@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import AdCanvas from '@/components/AdCanvas';
 import { requireAdmin } from '@/lib/auth';
-import { listAllAds } from '@/lib/ads';
+import { listProgramAds } from '@/lib/ads';
 import { imposeSheets } from '@/lib/impose';
 import { CSS_DPI } from '@/lib/config';
 
@@ -19,11 +19,7 @@ export default async function PrintProgramPage({
   const sp = await searchParams;
 
   const paidOnly = sp.paidOnly === '1';
-  const ads = listAllAds().filter((a) =>
-    paidOnly ? a.status === 'paid' : a.status === 'paid' || a.status === 'submitted'
-  );
-
-  const sheets = imposeSheets(ads);
+  const sheets = imposeSheets(listProgramAds(paidOnly));
   const only = sp.page !== undefined ? Number(sp.page) : null;
   if (only !== null && (!Number.isInteger(only) || only < 0 || only >= sheets.length)) {
     notFound();

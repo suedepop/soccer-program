@@ -2,12 +2,20 @@ import Link from 'next/link';
 import AdCanvas from '@/components/AdCanvas';
 import AdminAdControls from '@/components/AdminAdControls';
 import AdminPrice from '@/components/AdminPrice';
+import ProgramPdfExport from '@/components/ProgramPdfExport';
 import StatusBadge from '@/components/StatusBadge';
 import { currentUser } from '@/lib/auth';
-import { listAllAds } from '@/lib/ads';
+import { listAllAds, listProgramAds } from '@/lib/ads';
 import { fourUpSheetCount, imposeSheets } from '@/lib/impose';
 import { getLayout, photoQuality } from '@/lib/layouts';
-import { AD_SIZES, AD_STATUS, CSS_DPI, formatMoney, type AdStatus } from '@/lib/config';
+import {
+  AD_SIZES,
+  AD_STATUS,
+  CSS_DPI,
+  formatMoney,
+  PROGRAM_PLACEHOLDERS,
+  type AdStatus,
+} from '@/lib/config';
 
 export const metadata = { title: 'Admin' };
 export const dynamic = 'force-dynamic';
@@ -39,10 +47,13 @@ export default async function AdminPage({
   const owed = totals.submitted.reduce((s, a) => s + a.priceCents, 0);
   const collected = totals.paid.reduce((s, a) => s + a.priceCents, 0);
 
-  const bookAds = all.filter((a) => a.status === 'paid' || a.status === 'submitted');
+  const bookAds = listProgramAds();
   const sheets = imposeSheets(bookAds);
-  const paidSheets = imposeSheets(all.filter((a) => a.status === 'paid'));
+  const paidSheets = imposeSheets(listProgramAds(true));
   const fourUp = fourUpSheetCount(sheets);
+  // Front matter, back matter — the Program PDF's placeholder pages, on top
+  // of the ad sheets. See PROGRAM_PLACEHOLDERS and ProgramPdfExport.
+  const placeholderCount = PROGRAM_PLACEHOLDERS.before.length + PROGRAM_PLACEHOLDERS.after.length;
 
   return (
     <>
@@ -63,7 +74,9 @@ export default async function AdminPage({
           Everything renders at 300 DPI from the same layout the parent previewed. The PDF is the
           assembled book — full pages get their own sheet, and half pages are paired with two
           quarters where possible so the book isn’t a grid of small boxes. Similar backgrounds and
-          layouts are kept off the same sheet.
+          layouts are kept off the same sheet. The Program PDF also gets a labelled placeholder
+          page for covers, rosters, schedules, and the rest of the non-ad content, around the ad
+          sheets — swap those out before it goes to the printer.
         </p>
         {fourUp > 0 && (
           <div className="notice notice-info" style={{ marginBottom: 12 }}>
@@ -73,12 +86,18 @@ export default async function AdminPage({
           </div>
         )}
         <div className="row">
-          <a className="btn" href="/api/admin/program/pdf">
-            Program PDF ({sheets.length} pages)
-          </a>
-          <a className="btn btn-secondary" href="/api/admin/program/pdf?paidOnly=1">
-            Paid ads only ({paidSheets.length} pages)
-          </a>
+          <ProgramPdfExport
+            pageCount={sheets.length}
+            filename="weir-high-soccer-program.pdf"
+            label={`Program PDF (${sheets.length + placeholderCount} pages)`}
+          />
+          <ProgramPdfExport
+            pageCount={paidSheets.length}
+            paidOnly
+            filename="weir-high-soccer-program-paid.pdf"
+            label={`Paid ads only (${paidSheets.length} pages)`}
+            variant="secondary"
+          />
           <a
             className="btn btn-ghost"
             href="/print/program"

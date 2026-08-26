@@ -861,5 +861,9 @@ formatting rather than falling back. It writes test data — point it at a scrat
   admins can fetch them.
 - There is no email sending. Parents check status by signing in; the admin has
   every ordering parent's email and phone in the admin table.
-- The PDF renders every ad in one Chrome pass. A few hundred ads is fine; if the
-  book ever gets big enough to time out, download sheets individually instead.
+- The PDF renders one sheet at a time and merges them (`lib/render.ts`), rather
+  than one Chrome pass over the whole book — the admin screen's "Program PDF"
+  button fetches sheets itself with a progress bar, via
+  `api/admin/program/pdf/page/[n]`. `api/admin/program/pdf` still returns the
+  whole file in one request for scripts and bookmarked links, chunked the same
+  way server-side.
