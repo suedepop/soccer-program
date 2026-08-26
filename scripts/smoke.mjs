@@ -258,6 +258,45 @@ const locked = await req(`/api/ads/${qId}`, {
 });
 check('paid ad is locked from edits', locked.status === 409, `status=${locked.status}`);
 
+// 12a. ...but the lock is for the owner, not the admin fixing the ad nobody
+// else can touch once it's paid — text, layout, and photos alike.
+cookie = savedCookie;
+const adminEditsPaid = await json(`/api/ads/${qId}`, 'PATCH', { playerName: 'Kylie Marsh (fixed)' });
+check(
+  "admin can edit a paid ad's text",
+  adminEditsPaid.ad.playerName === 'Kylie Marsh (fixed)',
+  adminEditsPaid.ad.playerName
+);
+
+const adminNudge = await req(`/api/ads/${qId}/photos`, {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ slot: 0, zoom: 1.5 }),
+});
+const adminNudgeBody = await adminNudge.json().catch(() => ({}));
+check(
+  'admin can nudge a photo on a paid ad',
+  adminNudge.ok && adminNudgeBody.photo?.zoom === 1.5,
+  `status=${adminNudge.status} zoom=${adminNudgeBody.photo?.zoom}`
+);
+
+const adminRemove = await req(`/api/ads/${qId}/photos?slot=0`, { method: 'DELETE' });
+check('admin can remove a photo from a paid ad', adminRemove.ok, `status=${adminRemove.status}`);
+
+// Put it back — later checks (imposition, print PNG) expect this ad to still
+// carry a photo, and this doubles as "admin can place a photo on a paid ad".
+const restored = await req(`/api/ads/${qId}/photos`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ slot: 0, fileId: p1.fileId }),
+});
+const restoredBody = await restored.json().catch(() => ({}));
+check(
+  'admin can place a photo on a paid ad',
+  restored.ok && restoredBody.photo?.slot === 0,
+  `status=${restored.status}`
+);
+
 // 12b. a parent may delete their own draft, and nothing further along. The
 // cutoff is the whole rule: a draft is private unfinished work, but a submitted
 // ad is money owed and already being laid into the book.

@@ -22,7 +22,11 @@ export const POST = handler(async (req: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const ad = getAd(Number(id));
   if (!ad || (ad.userId !== user.id && !user.is_admin)) return fail('Ad not found.', 404);
-  if (ad.status === 'paid' || ad.status === 'cancelled') return fail('This ad is locked.', 409);
+  // Same exemption as PATCH /api/ads/[id]: the lock is for the owner, not for
+  // the admin fixing the ad nobody else can touch once it's paid.
+  if (!user.is_admin && (ad.status === 'paid' || ad.status === 'cancelled')) {
+    return fail('This ad is locked.', 409);
+  }
 
   const slotCount = getLayout(ad.layoutId, ad.size).photos.length;
   const checkSlot = (slot: number) =>
@@ -91,7 +95,9 @@ export const PUT = handler(async (req: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const ad = getAd(Number(id));
   if (!ad || (ad.userId !== user.id && !user.is_admin)) return fail('Ad not found.', 404);
-  if (ad.status === 'paid' || ad.status === 'cancelled') return fail('This ad is locked.', 409);
+  if (!user.is_admin && (ad.status === 'paid' || ad.status === 'cancelled')) {
+    return fail('This ad is locked.', 409);
+  }
 
   const body = (await req.json()) as Record<string, unknown>;
   const slot = Number(body.slot);
@@ -119,7 +125,9 @@ export const DELETE = handler(async (req: Request, ctx: Ctx) => {
   const { id } = await ctx.params;
   const ad = getAd(Number(id));
   if (!ad || (ad.userId !== user.id && !user.is_admin)) return fail('Ad not found.', 404);
-  if (ad.status === 'paid' || ad.status === 'cancelled') return fail('This ad is locked.', 409);
+  if (!user.is_admin && (ad.status === 'paid' || ad.status === 'cancelled')) {
+    return fail('This ad is locked.', 409);
+  }
 
   const slot = Number(new URL(req.url).searchParams.get('slot'));
   if (!Number.isInteger(slot)) return fail('Which photo slot?');
