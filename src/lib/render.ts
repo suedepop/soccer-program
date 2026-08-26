@@ -65,15 +65,34 @@ async function withPage<T>(
 async function settle(page: import('puppeteer').Page) {
   await page.waitForSelector('[data-print-ready]', { timeout: 30_000 });
   await page.evaluate(async () => {
-    await (document as Document & { fonts: FontFaceSet }).fonts.ready;
+    const FONTS_TIMEOUT_MS = 15_000;
+    const IMAGE_TIMEOUT_MS = 15_000;
+
+    // fonts.ready is documented as resolving once every font face is loaded
+    // or failed, but in practice it can sit open for as long as anything else
+    // on the page has a request in flight — including an image that neither
+    // loads nor errors. Every font here is self-hosted and tiny, so 15s of
+    // waiting is already generous; past that, proceed with whatever loaded.
+    await Promise.race([
+      (document as Document & { fonts: FontFaceSet }).fonts.ready,
+      new Promise<void>((res) => setTimeout(res, FONTS_TIMEOUT_MS)),
+    ]);
+
     const imgs = Array.from(document.images);
+    // A normal broken image still fires 'error' and this moves on. What it
+    // doesn't cover is a request that neither loads nor errors — a stalled
+    // connection, a server that accepts and never answers — which used to
+    // hold this wait open forever and, with it, the whole export. A per-image
+    // ceiling treats "never resolved" the same as any other failed image.
     await Promise.all(
       imgs.map((img) =>
         img.complete
           ? Promise.resolve()
-          : new Promise((res) => {
-              img.addEventListener('load', res, { once: true });
-              img.addEventListener('error', res, { once: true });
+          : new Promise<void>((res) => {
+              const done = () => res();
+              img.addEventListener('load', done, { once: true });
+              img.addEventListener('error', done, { once: true });
+              setTimeout(done, IMAGE_TIMEOUT_MS);
             })
       )
     );

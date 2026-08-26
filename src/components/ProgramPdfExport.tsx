@@ -1,11 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PROGRAM_PLACEHOLDERS } from '@/lib/config';
 
 /** A handful of sheets in flight at once: fast enough to matter, gentle
  *  enough not to pile up Chrome renderer processes behind the request. */
 const CONCURRENCY = 3;
+
+/**
+ * How long one sheet gets before this side gives up on it. The server bounds
+ * its own render internally (page navigation, then the print-ready wait), so
+ * this is deliberately looser than that — it exists so a request that never
+ * comes back at all (a dropped connection, a server that hangs) turns into a
+ * clear error instead of a progress bar stuck forever with no way out.
+ */
+const PAGE_TIMEOUT_MS = 90_000;
 
 type State =
   | { status: 'idle' }
@@ -43,13 +52,22 @@ export default function ProgramPdfExport({
 }) {
   const [state, setState] = useState<State>({ status: 'idle' });
   const busy = state.status === 'working';
+  // A ref, not state: cancellation has to be visible to the worker loops
+  // immediately, not on the next render.
+  const cancelledRef = useRef(false);
 
   // The paid-only export has nothing to show for 0 ads. The full export
   // still has its placeholder pages even then, so it stays enabled.
   const disabled = busy || (paidOnly && pageCount === 0);
 
+  function cancel() {
+    cancelledRef.current = true;
+    setState({ status: 'idle' });
+  }
+
   async function run() {
     if (disabled) return;
+    cancelledRef.current = false;
     setState({ status: 'working', done: 0 });
 
     try {
@@ -63,9 +81,26 @@ export default function ProgramPdfExport({
       let done = 0;
 
       async function worker() {
-        while (next < pageCount) {
+        while (next < pageCount && !cancelledRef.current) {
           const i = next++;
-          const res = await fetch(`/api/admin/program/pdf/page/${i}${qs}`);
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), PAGE_TIMEOUT_MS);
+          let res: Response;
+          try {
+            res = await fetch(`/api/admin/program/pdf/page/${i}${qs}`, {
+              signal: controller.signal,
+            });
+          } catch (err) {
+            if (cancelledRef.current) return;
+            const timedOut = err instanceof DOMException && err.name === 'AbortError';
+            throw new Error(
+              timedOut
+                ? `Page ${i + 1} of ${pageCount} took too long and was given up on.`
+                : `Page ${i + 1} of ${pageCount} failed to load.`
+            );
+          } finally {
+            clearTimeout(timer);
+          }
           if (!res.ok) throw new Error(`Page ${i + 1} of ${pageCount} failed (${res.status}).`);
           buffers[i] = await res.arrayBuffer();
           done += 1;
@@ -75,6 +110,7 @@ export default function ProgramPdfExport({
       if (pageCount > 0) {
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pageCount) }, worker));
       }
+      if (cancelledRef.current) return;
 
       const merged = await PDFDocument.create();
       if (!paidOnly) {
@@ -101,6 +137,7 @@ export default function ProgramPdfExport({
       URL.revokeObjectURL(url);
       setState({ status: 'idle' });
     } catch (err) {
+      if (cancelledRef.current) return;
       setState({
         status: 'error',
         message: err instanceof Error ? err.message : 'Export failed.',
@@ -112,18 +149,25 @@ export default function ProgramPdfExport({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <button
-        type="button"
-        className={`btn${variant === 'secondary' ? ' btn-secondary' : ''}`}
-        onClick={run}
-        disabled={disabled}
-      >
-        {busy
-          ? pageCount > 0
-            ? `Rendering… (${state.done}/${pageCount})`
-            : 'Rendering…'
-          : label}
-      </button>
+      <div className="row" style={{ gap: 6 }}>
+        <button
+          type="button"
+          className={`btn${variant === 'secondary' ? ' btn-secondary' : ''}`}
+          onClick={run}
+          disabled={disabled}
+        >
+          {busy
+            ? pageCount > 0
+              ? `Rendering… (${state.done}/${pageCount})`
+              : 'Rendering…'
+            : label}
+        </button>
+        {busy && (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={cancel}>
+            Cancel
+          </button>
+        )}
+      </div>
       {busy && (
         <div className="upload-progress" style={{ margin: 0, width: 180 }}>
           <div
