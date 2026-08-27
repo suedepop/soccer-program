@@ -1,7 +1,16 @@
 import 'server-only';
 import type { Browser } from 'puppeteer';
 import { PDFDocument } from 'pdf-lib';
-import { AD_SIZES, CSS_DPI, PRINT_SCALE, PROGRAM_PLACEHOLDERS, type AdSize } from './config';
+import {
+  AD_SIZES,
+  BLEED_IN,
+  CSS_DPI,
+  PRINT_SCALE,
+  PROGRAM_PLACEHOLDERS,
+  SHEET_BLEED_IN,
+  SHEET_TRIM_IN,
+  type AdSize,
+} from './config';
 import { addPlaceholderPage } from './pdfPlaceholder';
 
 /**
@@ -41,12 +50,29 @@ function baseUrl(): string {
   return (process.env.PRINT_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
 }
 
+/**
+ * Hard ceiling on one render, independent of anything that happens inside
+ * `fn`. `settle()` already bounds the waits *within* a loaded page (a stalled
+ * font, a stalled image) — see its own comments — but nothing previously
+ * bounded the browser-level calls around it: `browser.newPage()`, `page.goto`
+ * beyond its own timeout, `page.pdf()`. If headless Chrome itself wedges
+ * (typically OOM after enough renders share one process), those hang forever,
+ * and because every render shares one `browser` instance, that one wedged
+ * request quietly takes every *later* render down with it too — which is
+ * what "the export keeps hanging" usually is in practice, not a single slow
+ * page. This is generous enough to sit above a legitimate worst case (a 60s
+ * goto plus a ~60s settle) without being so long a real hang goes unnoticed.
+ */
+const RENDER_TIMEOUT_MS = 150_000;
+
 async function withPage<T>(
   sessionCookie: string,
   fn: (page: import('puppeteer').Page) => Promise<T>
 ): Promise<T> {
   const browser = await getBrowser();
   const page = await browser.newPage();
+  let timedOut = false;
+
   try {
     const { hostname } = new URL(baseUrl());
     await browser.setCookie({
@@ -56,9 +82,33 @@ async function withPage<T>(
       path: '/',
       httpOnly: true,
     });
-    return await fn(page);
+    return await Promise.race([
+      fn(page),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => {
+          timedOut = true;
+          reject(new Error('Render timed out.'));
+        }, RENDER_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    if (timedOut) {
+      // The browser this page belongs to may be wedged, not just this one
+      // render — drop the shared instance so the next render starts a fresh
+      // Chrome instead of inheriting one that never recovers. This does mean
+      // any other render concurrently sharing it fails too (PDF_PAGE_CONCURRENCY
+      // runs several at once); a clear failure that can be retried beats every
+      // one of them hanging right alongside it.
+      await closeBrowser().catch(() => {});
+    }
+    throw err;
   } finally {
-    await page.close();
+    // A wedged browser can make page.close() itself hang; don't let that turn
+    // into one more thing this call never returns from.
+    await Promise.race([
+      page.close().catch(() => {}),
+      new Promise<void>((res) => setTimeout(res, 5_000)),
+    ]);
   }
 }
 
@@ -143,31 +193,55 @@ async function mapWithConcurrency<T>(
   return results;
 }
 
-/** One sheet of the assembled book, as a single-page PDF. */
+const BLEED_PT = BLEED_IN * 72;
+const TRIM_WIDTH_PT = SHEET_TRIM_IN.widthIn * 72;
+const TRIM_HEIGHT_PT = SHEET_TRIM_IN.heightIn * 72;
+const BLEED_WIDTH_PT = SHEET_BLEED_IN.widthIn * 72;
+const BLEED_HEIGHT_PT = SHEET_BLEED_IN.heightIn * 72;
+
+/**
+ * One sheet of the assembled book, as a single-page PDF — trim size plus the
+ * printer's bleed on every side (see /print/program's own bleed handling),
+ * with the trim line marked in the page's TrimBox so the file still says
+ * exactly where the finished edge is.
+ */
 export async function renderProgramPagePdf(
   pageIndex: number,
   sessionCookie: string,
   opts?: { paidOnly?: boolean }
 ) {
-  const qs = new URLSearchParams({ page: String(pageIndex) });
+  const qs = new URLSearchParams({ page: String(pageIndex), bleed: '1' });
   if (opts?.paidOnly) qs.set('paidOnly', '1');
 
-  return withPage(sessionCookie, async (page) => {
-    await page.setViewport({ width: 816, height: 1056, deviceScaleFactor: 1 });
+  const buf = await withPage(sessionCookie, async (page) => {
+    await page.setViewport({
+      width: Math.round(SHEET_BLEED_IN.widthIn * CSS_DPI),
+      height: Math.round(SHEET_BLEED_IN.heightIn * CSS_DPI),
+      deviceScaleFactor: 1,
+    });
     await page.goto(`${baseUrl()}/print/program?${qs}`, {
       waitUntil: 'networkidle0',
       timeout: 60_000,
     });
     await settle(page);
-    const buf = await page.pdf({
-      width: '8.5in',
-      height: '11in',
+    const pdf = await page.pdf({
+      width: `${SHEET_BLEED_IN.widthIn}in`,
+      height: `${SHEET_BLEED_IN.heightIn}in`,
       printBackground: true,
       preferCSSPageSize: false,
       margin: { top: '0', bottom: '0', left: '0', right: '0' },
     });
-    return Buffer.from(buf);
+    return Buffer.from(pdf);
   });
+
+  // Chrome's page.pdf() sizes the page to exactly what was asked for, but has
+  // no notion of "trim line inside this sheet" — that's stamped in here.
+  const doc = await PDFDocument.load(buf);
+  const sheet = doc.getPage(0);
+  sheet.setMediaBox(0, 0, BLEED_WIDTH_PT, BLEED_HEIGHT_PT);
+  sheet.setBleedBox(0, 0, BLEED_WIDTH_PT, BLEED_HEIGHT_PT);
+  sheet.setTrimBox(BLEED_PT, BLEED_PT, TRIM_WIDTH_PT, TRIM_HEIGHT_PT);
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
 
 /**
@@ -199,7 +273,7 @@ export async function renderProgramPdf(
   const placeholders = opts.paidOnly ? null : PROGRAM_PLACEHOLDERS;
 
   if (placeholders) {
-    for (const label of placeholders.before) await addPlaceholderPage(merged, label);
+    for (const label of placeholders.before) await addPlaceholderPage(merged, label, baseUrl());
   }
 
   if (opts.pageCount > 0) {
@@ -214,7 +288,7 @@ export async function renderProgramPdf(
   }
 
   if (placeholders) {
-    for (const label of placeholders.after) await addPlaceholderPage(merged, label);
+    for (const label of placeholders.after) await addPlaceholderPage(merged, label, baseUrl());
   }
 
   return Buffer.from(await merged.save(saveOpts));

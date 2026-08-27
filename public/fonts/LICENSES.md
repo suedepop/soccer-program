@@ -20,6 +20,18 @@ All were downloaded from Google Fonts, latin subset only.
 | Dancing Script | Impallari Type (Pablo Impallari) | SIL Open Font License 1.1 |
 | Special Elite | Astigmatic (AOETI) | Apache License 2.0 |
 
+`roboto-regular.ttf` and `roboto-bold.ttf` are a separate pair, static (not
+variable) TrueType files rather than `.woff2` — pdf-lib's font embedder
+(`@pdf-lib/fontkit`) needs raw sfnt data to embed a real font program into a
+PDF, which a `.woff2` doesn't give it. They exist only so the Program PDF's
+placeholder pages (`lib/pdfPlaceholder.ts`) can embed actual font data instead
+of referencing pdf-lib's built-in `StandardFonts`, which a print RIP can
+legitimately flag as "not embedded".
+
+| Font | Designer(s) | License |
+| --- | --- | --- |
+| Roboto | Christian Robertson | Apache License 2.0 |
+
 The SIL Open Font License 1.1 permits redistribution — bundled or standalone —
 provided the fonts are not sold on their own and this notice travels with them.
 Full text: <https://openfontlicense.org>
