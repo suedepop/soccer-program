@@ -38,7 +38,24 @@ export default async function PrintProgramPage({
   const visible = only === null ? sheets : [sheets[only]];
 
   return (
-    <div data-print-ready>
+    <>
+      {/*
+        print/layout.tsx declares `@page { size: 8.5in 11in }` for every
+        /print/* route. Puppeteer's page.pdf() call passes
+        `preferCSSPageSize: false`, which is documented to make Chrome use
+        the requested width/height instead — but empirically the @page size
+        still drives the print layout's own page box, so a bled render (a
+        bigger physical page, 8.75x11.25in) got laid out as if it were still
+        8.5x11in: the sheet, scaled up expecting the extra room, had nowhere
+        to bleed into and rendered with a blank margin where the bleed should
+        have been. A later @page rule for the same (unqualified) page
+        selector overrides an earlier one, so this one — sized to whatever
+        this render actually asked Chrome to produce — wins.
+      */}
+      {bleed && (
+        <style>{`@page { size: ${BLEED_SHEET_W}px ${BLEED_SHEET_H}px; margin: 0; }`}</style>
+      )}
+      <div data-print-ready>
       {visible.map((sheet, i) => {
         const inner = (
           <div
@@ -102,6 +119,7 @@ export default async function PrintProgramPage({
           </div>
         );
       })}
-    </div>
+      </div>
+    </>
   );
 }
