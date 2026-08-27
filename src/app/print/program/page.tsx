@@ -3,22 +3,33 @@ import AdCanvas from '@/components/AdCanvas';
 import { requireAdmin } from '@/lib/auth';
 import { listProgramAds } from '@/lib/ads';
 import { imposeSheets } from '@/lib/impose';
-import { CSS_DPI } from '@/lib/config';
+import { CSS_DPI, SHEET_TRIM_IN, SHEET_BLEED_IN } from '@/lib/config';
 
 export const dynamic = 'force-dynamic';
 
-const SHEET_W = 8.5 * CSS_DPI; // 816
-const SHEET_H = 11 * CSS_DPI; // 1056
+const SHEET_W = SHEET_TRIM_IN.widthIn * CSS_DPI; // 816
+const SHEET_H = SHEET_TRIM_IN.heightIn * CSS_DPI; // 1056
+const BLEED_SHEET_W = SHEET_BLEED_IN.widthIn * CSS_DPI; // 840
+const BLEED_SHEET_H = SHEET_BLEED_IN.heightIn * CSS_DPI; // 1080
+
+/**
+ * A single scale factor, not one per axis, so the sheet is enlarged rather
+ * than stretched. `max` means the shorter axis overshoots the bleed box
+ * slightly — harmless, since the outer wrapper below clips to it — while the
+ * longer axis (width, here) lands exactly on it.
+ */
+const BLEED_SCALE = Math.max(BLEED_SHEET_W / SHEET_W, BLEED_SHEET_H / SHEET_H);
 
 export default async function PrintProgramPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; paidOnly?: string }>;
+  searchParams: Promise<{ page?: string; paidOnly?: string; bleed?: string }>;
 }) {
   await requireAdmin();
   const sp = await searchParams;
 
   const paidOnly = sp.paidOnly === '1';
+  const bleed = sp.bleed === '1';
   const sheets = imposeSheets(listProgramAds(paidOnly));
   const only = sp.page !== undefined ? Number(sp.page) : null;
   if (only !== null && (!Number.isInteger(only) || only < 0 || only >= sheets.length)) {
@@ -28,38 +39,69 @@ export default async function PrintProgramPage({
 
   return (
     <div data-print-ready>
-      {visible.map((sheet, i) => (
-        <div
-          key={i}
-          className="sheet"
-          style={{ width: SHEET_W, height: SHEET_H, position: 'relative', background: '#fff' }}
-        >
-          {sheet.map((p) => (
-            <div
-              key={p.ad.id}
-              // Exposed so scripts/smoke.mjs can check the imposition without
-              // re-implementing it: which ads share a sheet, and what they look
-              // like.
-              data-ad-id={p.ad.id}
-              data-ad-size={p.ad.size}
-              data-ad-background={p.ad.backgroundId}
-              data-ad-layout={p.ad.layoutId}
-              style={{
-                position: 'absolute',
-                left: `${p.x}%`,
-                top: `${p.y}%`,
-                width: `${p.w}%`,
-                height: `${p.h}%`,
-                overflow: 'hidden',
-              }}
-            >
-              {/* Same as /print/ad: this is the book itself, not a preview of
-                  it, so no watermark goes on a licensed photo. */}
-              <AdCanvas ad={p.ad} scale={1} print />
-            </div>
-          ))}
-        </div>
-      ))}
+      {visible.map((sheet, i) => {
+        const inner = (
+          <div
+            className="sheet"
+            style={{
+              width: SHEET_W,
+              height: SHEET_H,
+              position: 'relative',
+              background: '#fff',
+              // Nothing in this design is drawn with a bleed-aware margin —
+              // ad content already runs edge-to-edge at trim size (see
+              // AD_SIZES's "finished trim size" comment) — so bleed is faked
+              // by uniformly enlarging the whole sheet around its centre
+              // rather than leaving a blank strip past the trim line.
+              transform: bleed ? `scale(${BLEED_SCALE})` : undefined,
+            }}
+          >
+            {sheet.map((p) => (
+              <div
+                key={p.ad.id}
+                // Exposed so scripts/smoke.mjs can check the imposition without
+                // re-implementing it: which ads share a sheet, and what they
+                // look like.
+                data-ad-id={p.ad.id}
+                data-ad-size={p.ad.size}
+                data-ad-background={p.ad.backgroundId}
+                data-ad-layout={p.ad.layoutId}
+                style={{
+                  position: 'absolute',
+                  left: `${p.x}%`,
+                  top: `${p.y}%`,
+                  width: `${p.w}%`,
+                  height: `${p.h}%`,
+                  overflow: 'hidden',
+                }}
+              >
+                {/* Same as /print/ad: this is the book itself, not a preview
+                    of it, so no watermark goes on a licensed photo. */}
+                <AdCanvas ad={p.ad} scale={1} print />
+              </div>
+            ))}
+          </div>
+        );
+
+        if (!bleed) return <div key={i}>{inner}</div>;
+
+        return (
+          <div
+            key={i}
+            style={{
+              width: BLEED_SHEET_W,
+              height: BLEED_SHEET_H,
+              overflow: 'hidden',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#fff',
+            }}
+          >
+            {inner}
+          </div>
+        );
+      })}
     </div>
   );
 }

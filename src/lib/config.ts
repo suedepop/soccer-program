@@ -50,6 +50,24 @@ export const PROGRAM_PLACEHOLDERS = {
   after: ['Corporate Ads', 'Back Cover'],
 } as const;
 
+/**
+ * Bleed the printer asked for on every side of every printed PDF page — sheets
+ * and placeholders alike. The finished trim size (AD_SIZES, 8.5x11 sheets)
+ * never changes; a bled page is rendered `2 * BLEED_IN` larger in each
+ * dimension, with the trim line marked via each page's TrimBox, so the file
+ * still tells a RIP exactly where to cut.
+ */
+export const BLEED_IN = 0.125;
+
+/** The book's physical page: one full sheet, finished (trim) size. */
+export const SHEET_TRIM_IN = { widthIn: 8.5, heightIn: 11 } as const;
+
+/** The book's physical page as actually rendered for print — trim + bleed. */
+export const SHEET_BLEED_IN = {
+  widthIn: SHEET_TRIM_IN.widthIn + 2 * BLEED_IN,
+  heightIn: SHEET_TRIM_IN.heightIn + 2 * BLEED_IN,
+} as const;
+
 export type AdSize = 'full' | 'half' | 'quarter';
 
 export const AD_SIZES: Record<
