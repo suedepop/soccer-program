@@ -40,6 +40,14 @@ export interface AdCanvasProps {
   /** Overlay injected into each photo slot — used by the editor for controls. */
   slotOverlay?: (slotIndex: number, slot: PhotoSlot) => ReactNode;
   className?: string;
+  /**
+   * Draw only the background fill, art, and overlay — no frame, photos, or
+   * text. Used to extend backgrounds into a printed sheet's bleed margin
+   * (/print/program) without enlarging anything drawn on top of them: a copy
+   * of the sheet in this mode is scaled up behind the real, trim-size ads, so
+   * only background art ever grows past the trim edge.
+   */
+  backgroundOnly?: boolean;
 }
 
 /**
@@ -96,6 +104,7 @@ export default function AdCanvas({
   showEmptySlots = false,
   slotOverlay,
   className,
+  backgroundOnly = false,
 }: AdCanvasProps) {
   const spec = AD_SIZES[ad.size];
   const W = spec.widthIn * CSS_DPI;
@@ -212,11 +221,11 @@ export default function AdCanvas({
         }}
       >
         <BackgroundArt bg={bg} />
-        {bg.frame && (
+        {!backgroundOnly && bg.frame && (
           <div style={{ position: 'absolute', pointerEvents: 'none', ...bg.frame }} />
         )}
 
-        {layout.photos.map((slot, i) => {
+        {!backgroundOnly && layout.photos.map((slot, i) => {
           const photo = bySlot.get(i);
           const circle = slot.shape === 'circle';
           const frameStyle: CSSProperties = slot.bleed
@@ -311,6 +320,7 @@ export default function AdCanvas({
         })}
 
         {/* Player name */}
+        {!backgroundOnly && (
         <div
           style={{
             ...pct(layout.playerName),
@@ -357,8 +367,10 @@ export default function AdCanvas({
             />
           )}
         </div>
+        )}
 
         {/* Message */}
+        {!backgroundOnly && (
         <div
           data-ad-text-box="message"
           style={{
@@ -384,8 +396,10 @@ export default function AdCanvas({
             <RichText source={preventOrphans(messageSource, messageGlue)} boldWeight={bodyBold} />
           </div>
         </div>
+        )}
 
         {/* Attribution */}
+        {!backgroundOnly && (
         <div
           data-ad-text-box="attribution"
           style={{
@@ -414,6 +428,7 @@ export default function AdCanvas({
             />
           </div>
         </div>
+        )}
       </div>
     </div>
   );
