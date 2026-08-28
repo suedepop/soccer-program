@@ -176,7 +176,7 @@ export async function renderAdPng(adId: number, size: AdSize, sessionCookie: str
 const PDF_PAGE_CONCURRENCY = 3;
 
 /** Runs `fn` over 0..n-1 with at most `concurrency` in flight, results in order. */
-async function mapWithConcurrency<T>(
+export async function mapWithConcurrency<T>(
   n: number,
   concurrency: number,
   fn: (i: number) => Promise<T>
@@ -303,6 +303,41 @@ export async function renderProgramPagePng(
   const width = 816;
   const height = 1056;
   const qs = new URLSearchParams({ page: String(pageIndex) });
+  if (opts?.paidOnly) qs.set('paidOnly', '1');
+
+  return withPage(sessionCookie, async (page) => {
+    await page.setViewport({ width, height, deviceScaleFactor: PRINT_SCALE });
+    await page.goto(`${baseUrl()}/print/program?${qs}`, {
+      waitUntil: 'networkidle0',
+      timeout: 60_000,
+    });
+    await settle(page);
+    const buf = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
+    return Buffer.from(buf);
+  });
+}
+
+/**
+ * One sheet's flattened background — base fill, art, overlay, and decorative
+ * frame, for every ad on it — as a 300 DPI PNG at bleed size (see
+ * AdCanvas's `backgroundOnly` and /print/program's `part=bg`).
+ *
+ * The IDML book export (lib/idml.ts) is the only caller. It rebuilds a page's
+ * player name, message, attribution, and photos as real InDesign objects, but
+ * has no native equivalent for two dozen hand-tuned CSS gradients, patterns,
+ * and photographic scrims — so those get flattened into one raster per sheet,
+ * sized and positioned to bleed past the trim edge exactly the way the PDF
+ * export's own bleed layer does, and everything editable is drawn on top of
+ * it in InDesign instead of in this render.
+ */
+export async function renderProgramPageBackgroundPng(
+  pageIndex: number,
+  sessionCookie: string,
+  opts?: { paidOnly?: boolean }
+) {
+  const width = Math.round(SHEET_BLEED_IN.widthIn * CSS_DPI);
+  const height = Math.round(SHEET_BLEED_IN.heightIn * CSS_DPI);
+  const qs = new URLSearchParams({ page: String(pageIndex), part: 'bg' });
   if (opts?.paidOnly) qs.set('paidOnly', '1');
 
   return withPage(sessionCookie, async (page) => {

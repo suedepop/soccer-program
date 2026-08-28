@@ -24,13 +24,18 @@ const BLEED_SCALE = Math.max(BLEED_SHEET_W / SHEET_W, BLEED_SHEET_H / SHEET_H);
 export default async function PrintProgramPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; paidOnly?: string; bleed?: string }>;
+  searchParams: Promise<{ page?: string; paidOnly?: string; bleed?: string; part?: string }>;
 }) {
   await requireAdmin();
   const sp = await searchParams;
 
   const paidOnly = sp.paidOnly === '1';
-  const bleed = sp.bleed === '1';
+  // 'bg' is the IDML export's own use of this route (see lib/idml.ts): it
+  // wants a screenshot of just the enlarged background layer below, with none
+  // of the real content over it, so it always implies bleed sizing — there
+  // would be nothing to see past the trim edge otherwise.
+  const bgOnly = sp.part === 'bg';
+  const bleed = bgOnly || sp.bleed === '1';
   const sheets = imposeSheets(listProgramAds(paidOnly));
   const only = sp.page !== undefined ? Number(sp.page) : null;
   if (only !== null && (!Number.isInteger(only) || only < 0 || only >= sheets.length)) {
@@ -58,30 +63,35 @@ export default async function PrintProgramPage({
       )}
       <div data-print-ready>
       {visible.map((sheet, i) => {
-        const ads = sheet.map((p) => (
-          <div
-            key={p.ad.id}
-            // Exposed so scripts/smoke.mjs can check the imposition without
-            // re-implementing it: which ads share a sheet, and what they
-            // look like.
-            data-ad-id={p.ad.id}
-            data-ad-size={p.ad.size}
-            data-ad-background={p.ad.backgroundId}
-            data-ad-layout={p.ad.layoutId}
-            style={{
-              position: 'absolute',
-              left: `${p.x}%`,
-              top: `${p.y}%`,
-              width: `${p.w}%`,
-              height: `${p.h}%`,
-              overflow: 'hidden',
-            }}
-          >
-            {/* Same as /print/ad: this is the book itself, not a preview
-                of it, so no watermark goes on a licensed photo. */}
-            <AdCanvas ad={p.ad} scale={1} print />
-          </div>
-        ));
+        // Skipped entirely for a bg-only render: it costs a fit/text pass and
+        // a set of <img> loads that settle() would then wait on, for a layer
+        // that render never uses.
+        const ads = bgOnly
+          ? null
+          : sheet.map((p) => (
+              <div
+                key={p.ad.id}
+                // Exposed so scripts/smoke.mjs can check the imposition
+                // without re-implementing it: which ads share a sheet, and
+                // what they look like.
+                data-ad-id={p.ad.id}
+                data-ad-size={p.ad.size}
+                data-ad-background={p.ad.backgroundId}
+                data-ad-layout={p.ad.layoutId}
+                style={{
+                  position: 'absolute',
+                  left: `${p.x}%`,
+                  top: `${p.y}%`,
+                  width: `${p.w}%`,
+                  height: `${p.h}%`,
+                  overflow: 'hidden',
+                }}
+              >
+                {/* Same as /print/ad: this is the book itself, not a preview
+                    of it, so no watermark goes on a licensed photo. */}
+                <AdCanvas ad={p.ad} scale={1} print />
+              </div>
+            ));
 
         if (!bleed) {
           return (
@@ -146,18 +156,20 @@ export default async function PrintProgramPage({
                 </div>
               ))}
             </div>
-            <div
-              style={{
-                position: 'absolute',
-                left: BLEED_PX,
-                top: BLEED_PX,
-                width: SHEET_W,
-                height: SHEET_H,
-                background: '#fff',
-              }}
-            >
-              {ads}
-            </div>
+            {!bgOnly && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: BLEED_PX,
+                  top: BLEED_PX,
+                  width: SHEET_W,
+                  height: SHEET_H,
+                  background: '#fff',
+                }}
+              >
+                {ads}
+              </div>
+            )}
           </div>
         );
       })}

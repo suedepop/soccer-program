@@ -41,11 +41,16 @@ export interface AdCanvasProps {
   slotOverlay?: (slotIndex: number, slot: PhotoSlot) => ReactNode;
   className?: string;
   /**
-   * Draw only the background fill, art, and overlay — no frame, photos, or
-   * text. Used to extend backgrounds into a printed sheet's bleed margin
-   * (/print/program) without enlarging anything drawn on top of them: a copy
-   * of the sheet in this mode is scaled up behind the real, trim-size ads, so
-   * only background art ever grows past the trim edge.
+   * Draw only the background fill, art, overlay, and decorative frame — no
+   * photos or text. Two unrelated callers lean on this being everything
+   * *but* the editable content:
+   *
+   *  - /print/program's bleed layer scales a copy of this past the trim edge
+   *    (see AdCanvas's bleed comment below) — the frame sits well inside the
+   *    trim box either way, so whether it is drawn here is invisible there.
+   *  - The IDML book export (src/lib/idml.ts) rasterises this once per page
+   *    as the one thing it doesn't rebuild as native InDesign objects, then
+   *    lays real text frames and real picture frames on top of it.
    */
   backgroundOnly?: boolean;
 }
@@ -221,9 +226,7 @@ export default function AdCanvas({
         }}
       >
         <BackgroundArt bg={bg} />
-        {!backgroundOnly && bg.frame && (
-          <div style={{ position: 'absolute', pointerEvents: 'none', ...bg.frame }} />
-        )}
+        {bg.frame && <div style={{ position: 'absolute', pointerEvents: 'none', ...bg.frame }} />}
 
         {!backgroundOnly && layout.photos.map((slot, i) => {
           const photo = bySlot.get(i);

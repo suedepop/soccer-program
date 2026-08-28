@@ -127,6 +127,30 @@ export default async function AdminPage({
         )}
       </div>
 
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h3>InDesign file</h3>
+        <p style={{ fontSize: 14, color: 'var(--muted)' }}>
+          The whole book as an IDML package, for editing further in InDesign rather than just
+          printing the PDF: the player name, message, attribution, and every uploaded photo come
+          in as real, editable text and picture frames. Everything else about a background — its
+          gradient, pattern, or photo, plus its decorative frame — has no InDesign equivalent, so
+          it comes in as one flattened image per page underneath. A name’s chosen shadow/glow/
+          outline effect is CSS-only and does not carry over either; the name itself still does.
+          This can take a few minutes to render — it screenshots every sheet's background and
+          resamples every photo.
+        </p>
+        <div className="row">
+          <a className="btn btn-secondary" href="/api/admin/program/idml">
+            Program IDML (.zip)
+          </a>
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, marginBottom: 0 }}>
+          The download is a .zip, not a bare .idml — InDesign links to photos and page backgrounds
+          by file path rather than embedding them, so they ship in a sibling Links/ folder. Unzip
+          it fully and open weir-high-soccer-program.idml from inside that same folder.
+        </p>
+      </div>
+
       <div className="row" style={{ marginBottom: 12 }}>
         <FilterLink current={filter} value={undefined} label={`All (${all.length})`} />
         {(Object.keys(AD_STATUS) as AdStatus[]).map((s) => (
