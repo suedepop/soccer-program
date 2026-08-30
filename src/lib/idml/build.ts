@@ -10,6 +10,14 @@
  * genuinely uncertain (rather than just tedious) is marked `ASSUMPTION:` so a
  * real "InDesign says X is wrong" report can jump straight to the right spot.
  *
+ * That uncertainty turned out to be real: designmap.xml specifically — this
+ * file's own from-scratch reconstruction of it — is what made every earlier
+ * version of this generator's output unopenable ("Cannot open the file...
+ * may not support the file format"), confirmed by bisecting against a real
+ * InDesign-exported .idml piece by piece until only designmap.xml itself was
+ * left as the untested variable. See designmapTemplate.ts's own doc comment
+ * for the fix and why it works the way it does.
+ *
  * This file only builds XML strings from a plain description of a page (see
  * {@link PageSpec}) — it does no rendering, no file I/O, and knows nothing
  * about ads, photos, or Puppeteer. src/lib/idml.ts gathers that description
@@ -24,6 +32,7 @@
  */
 
 import JSZip from 'jszip';
+import { renderDesignmap } from './designmapTemplate';
 
 // ---------------------------------------------------------------- numbers --
 
@@ -434,10 +443,12 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
   const spreadFiles: { name: string; xml: string }[] = [];
   const storyFiles: { name: string; xml: string }[] = [];
   const storySelfIds: string[] = [];
+  let firstPageSelf = '';
 
   pages.forEach((page, pageIndex) => {
     const spreadSelf = ids.make('u');
     const pageSelf = ids.make('u');
+    if (pageIndex === 0) firstPageSelf = pageSelf;
     let itemsXml = '';
 
     if (page.placeholderLabel !== undefined) {
@@ -539,18 +550,15 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
       `</RootCharacterStyleGroup>`
   );
 
-  const designmap =
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
-    `<Document DOMVersion="${DOM_VERSION}" Self="d" StoryList="${storySelfIds.join(' ')}" ZeroPoint="0 0" ` +
-    `ActiveLayer="ua" xmlns:idPkg="${IDPKG_NS}">` +
-    `<idPkg:Graphic src="Resources/Graphic.xml"/>` +
-    `<idPkg:Fonts src="Resources/Fonts.xml"/>` +
-    `<idPkg:Styles src="Resources/Styles.xml"/>` +
-    `<idPkg:Preferences src="Resources/Preferences.xml"/>` +
-    spreadFiles.map((s) => `<idPkg:Spread src="${s.name}"/>`).join('') +
-    storyFiles.map((s) => `<idPkg:Story src="${s.name}"/>`).join('') +
-    `<Layer Self="ua" Name="Layer 1" Visible="true" Locked="false" IgnoreWrap="false" ShowGuides="true" LockGuides="false" UI="true" Expendable="true" Printable="true"/>` +
-    `</Document>`;
+  const designmap = renderDesignmap({
+    storyList: storySelfIds.join(' '),
+    spreadRefs: spreadFiles.map((s) => `<idPkg:Spread src="${s.name}" />`).join('\n\t'),
+    storyRefs: storyFiles.map((s) => `<idPkg:Story src="${s.name}" />`).join('\n\t'),
+    layers: `<Layer Self="ua" Name="Layer 1" Visible="true" Locked="false" IgnoreWrap="false" ShowGuides="true" LockGuides="false" UI="true" Expendable="true" Printable="true" />`,
+    activeLayerSelf: 'ua',
+    firstPageSelf,
+    domVersion: DOM_VERSION,
+  });
 
   // The Open Container Format wrapper every IDML/INDD/INX package uses,
   // confirmed against a real InDesign-exported .idml — its namespace is
