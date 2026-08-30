@@ -343,6 +343,13 @@ function buildImageItem(
       : rectPathXml(frameBounds.x, frameBounds.y, frameBounds.w, frameBounds.h);
   const sx = image.w / image.pxW;
   const sy = image.h / image.pxH;
+  // The resolution the placed image actually prints at, given its size —
+  // matches a real placed image's own ActualPpi/EffectivePpi attributes.
+  // ActualPpi is fixed at 72 because every image this generator writes is
+  // its own fresh, untagged JPEG (see idml.ts's resamplePhoto) — there is no
+  // separate "what the file's own metadata claims" to report here.
+  const effectivePpiX = Math.max(1, Math.round(72 / sx));
+  const effectivePpiY = Math.max(1, Math.round(72 / sy));
   // StrokeWeight="0" rather than omitting the attribute: this is hand-built
   // XML, not something InDesign's own "new shape" defaults ever touched, so
   // there is no default stroke weight to fall back on here — an explicit
@@ -354,7 +361,14 @@ function buildImageItem(
   return (
     `<${tag} Self="${frameSelf}" ItemLayer="ua" ItemTransform="1 0 0 1 0 0"${strokeAttrs}>` +
     pathXml +
-    `<Image Self="${imageSelf}" ItemTransform="${n(sx)} 0 0 ${n(sy)} ${n(image.x)} ${n(image.y)}">` +
+    `<Image Self="${imageSelf}" ItemTransform="${n(sx)} 0 0 ${n(sy)} ${n(image.x)} ${n(image.y)}" ActualPpi="72 72" EffectivePpi="${effectivePpiX} ${effectivePpiY}">` +
+    // A real placed image always carries its own GraphicBounds (the file's
+    // pixel dimensions, as 0,0-Right,Bottom) — omitting it was one of a
+    // handful of things this generator got right about the transform *math*
+    // but still left the placed image showing the wrong crop/zoom in
+    // InDesign, which suggests it uses this rather than reading the linked
+    // file itself to know the image's native size for that transform.
+    `<Properties><GraphicBounds Left="0" Top="0" Right="${image.pxW}" Bottom="${image.pxH}"/></Properties>` +
     // A real exported .idml always stores an absolute file: URI (whatever
     // the source file's actual path was at export time) — never a bare
     // relative one — so this leads with a slash to match that syntax, even
