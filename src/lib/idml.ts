@@ -43,7 +43,16 @@ import type { AdView } from './types';
  * means for opening the file.
  */
 
-const CONCURRENCY = 3;
+/**
+ * Puppeteer concurrency for the background renders specifically — gentler
+ * than the PDF export's PDF_PAGE_CONCURRENCY (3): a bled, 300 DPI PNG
+ * screenshot of every ad on a sheet is heavier per render than that path's
+ * page.pdf() call, so the same fan-out leans harder on a machine that's also
+ * running everything else this book export needs.
+ */
+const BACKGROUND_CONCURRENCY = 2;
+/** buildSheetPage's own work (sharp + file reads, no Puppeteer) can run wider. */
+const SHEET_CONCURRENCY = 3;
 
 function desktopFamily(font: AdFont): string {
   // fonts.ts's `stack` is a CSS font-family list; its first entry is always
@@ -323,12 +332,23 @@ export async function renderProgramIdml(
   const sheets = imposeSheets(listProgramAds(paidOnly));
   const placeholders = paidOnly ? null : PROGRAM_PLACEHOLDERS;
 
-  const backgroundPngs = await mapWithConcurrency(sheets.length, CONCURRENCY, (i) =>
-    renderProgramPageBackgroundPng(i, sessionCookie, { paidOnly })
+  const backgroundPngs = await mapWithConcurrency(sheets.length, BACKGROUND_CONCURRENCY, (i) =>
+    renderProgramPageBackgroundPng(i, sessionCookie, { paidOnly }).catch((err) => {
+      // Sheet index alone is useless to report back — nobody counts sheets by
+      // hand. Naming the ads on it turns "render timed out" into something a
+      // bug report (or a retry after trimming that ad's photos) can act on.
+      const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
+    })
   );
 
-  const sheetResults = await mapWithConcurrency(sheets.length, CONCURRENCY, (i) =>
-    buildSheetPage(sheets[i], backgroundPngs[i], i)
+  const sheetResults = await mapWithConcurrency(sheets.length, SHEET_CONCURRENCY, (i) =>
+    buildSheetPage(sheets[i], backgroundPngs[i], i).catch((err) => {
+      const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
+    })
   );
 
   const pages: PageSpec[] = [];

@@ -58,9 +58,14 @@ function baseUrl(): string {
  * beyond its own timeout, `page.pdf()`. If headless Chrome itself wedges
  * (typically OOM after enough renders share one process), those hang forever.
  * This is generous enough to sit above a legitimate worst case (a 60s goto
- * plus a ~60s settle) without being so long a real hang goes unnoticed.
+ * plus a ~60s settle) — with room for a genuinely slow machine running
+ * several of these at once — without being so long a real hang goes
+ * unnoticed.
  */
-const RENDER_TIMEOUT_MS = 150_000;
+const RENDER_TIMEOUT_MS = 240_000;
+
+/** One retry, since a lone timeout is now a page problem, not a browser one — see withPage. */
+const RENDER_RETRIES = 1;
 
 /**
  * Each render gets its own incognito context — a separate cookie jar and
@@ -75,8 +80,31 @@ const RENDER_TIMEOUT_MS = 150_000;
  * page, has actually wedged — does this fall back to dropping the whole
  * shared browser, which does take every concurrently-running render down
  * with it. That is the rarer case; a single slow page no longer is one.
+ *
+ * That isolation is also what makes a timeout safe to retry: it used to mean
+ * "the shared browser may be dying," which a retry would only have thrown
+ * straight back into. Now it usually just means this one render lost a race
+ * against real contention — a machine also busy rendering two or three
+ * siblings, or a slow disk on a cold image read — so one retry, on a
+ * completely fresh context, is given before giving up and surfacing it.
  */
 async function withPage<T>(
+  sessionCookie: string,
+  fn: (page: import('puppeteer').Page) => Promise<T>
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= RENDER_RETRIES; attempt++) {
+    try {
+      return await withPageAttempt(sessionCookie, fn);
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof Error) || err.message !== 'Render timed out.') throw err;
+    }
+  }
+  throw lastErr;
+}
+
+async function withPageAttempt<T>(
   sessionCookie: string,
   fn: (page: import('puppeteer').Page) => Promise<T>
 ): Promise<T> {
