@@ -560,16 +560,26 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
     `<container version="1.0" xmlns="${CONTAINER_NS}"><rootfiles><rootfile full-path="designmap.xml" media-type="text/xml"/></rootfiles></container>`;
 
   const zip = new JSZip();
+  // JSZip defaults to a separate zero-length entry for every intermediate
+  // folder (META-INF/, Resources/, ...) and to storing every entry
+  // uncompressed unless told otherwise — neither matches a real exported
+  // .idml, which has no folder entries at all and deflates everything
+  // except mimetype. Confirmed against a real file: an admin-reported
+  // "Cannot open the file" from InDesign survived a content-level fix (the
+  // container namespace), which points at the container itself rather than
+  // anything designmap.xml says — this is the next-most-likely mismatch.
+  const add = (name: string, content: string, opts?: { compression?: 'STORE' }) =>
+    zip.file(name, content, { createFolders: false, ...opts });
   // Must be the first entry, stored rather than deflated, per the IDML spec.
-  zip.file('mimetype', 'application/vnd.adobe.indesign-idml-package', { compression: 'STORE' });
-  zip.file('META-INF/container.xml', containerXml);
-  zip.file('designmap.xml', designmap);
-  zip.file('Resources/Graphic.xml', graphicXml);
-  zip.file('Resources/Fonts.xml', fontsXml);
-  zip.file('Resources/Styles.xml', stylesXml);
-  zip.file('Resources/Preferences.xml', preferencesXml);
-  for (const s of spreadFiles) zip.file(s.name, s.xml);
-  for (const s of storyFiles) zip.file(s.name, s.xml);
+  add('mimetype', 'application/vnd.adobe.indesign-idml-package', { compression: 'STORE' });
+  add('META-INF/container.xml', containerXml);
+  add('designmap.xml', designmap);
+  add('Resources/Graphic.xml', graphicXml);
+  add('Resources/Fonts.xml', fontsXml);
+  add('Resources/Styles.xml', stylesXml);
+  add('Resources/Preferences.xml', preferencesXml);
+  for (const s of spreadFiles) add(s.name, s.xml);
+  for (const s of storyFiles) add(s.name, s.xml);
 
-  return zip.generateAsync({ type: 'nodebuffer' });
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
