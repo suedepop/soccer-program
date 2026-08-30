@@ -83,12 +83,14 @@ class ColorRegistry {
         return `<Color Self="${self}" Model="Process" Space="RGB" ColorValue="${r} ${g} ${b}" Name="${escapeXml(hex)}"/>`;
       })
       .join('');
-    // Black and Paper are the two colors InDesign always ships with; declaring
-    // them ourselves rather than assuming they already exist keeps this
-    // package self-contained.
+    // Black, Paper, and Registration are the three colors every InDesign
+    // document ships with; declaring them ourselves (attributes matching a
+    // real exported .idml) rather than assuming they already exist keeps
+    // this package self-contained.
     return (
-      `<Color Self="Color/Black" Model="Process" Space="CMYK" ColorValue="0 0 0 100" Name="Black"/>` +
-      `<Color Self="Color/Paper" Model="Process" Space="CMYK" ColorValue="0 0 0 0" Name="Paper"/>` +
+      `<Color Self="Color/Black" Model="Process" Space="CMYK" ColorValue="0 0 0 100" Name="Black" ColorEditable="false" ColorRemovable="false"/>` +
+      `<Color Self="Color/Paper" Model="Process" Space="CMYK" ColorValue="0 0 0 0" Name="Paper" ColorEditable="false" ColorRemovable="false"/>` +
+      `<Color Self="Color/Registration" Model="Registration" Space="CMYK" ColorValue="100 100 100 100" Name="Registration" ColorEditable="false" ColorRemovable="false"/>` +
       entries
     );
   }
@@ -344,7 +346,14 @@ function buildImageItem(
     `<${tag} Self="${frameSelf}" ItemLayer="ua" ItemTransform="1 0 0 1 0 0"${strokeAttrs}>` +
     pathXml +
     `<Image Self="${imageSelf}" ItemTransform="${n(sx)} 0 0 ${n(sy)} ${n(image.x)} ${n(image.y)}">` +
-    `<Link Self="${linkSelf}" LinkResourceURI="file:${escapeXml(image.linkUri)}" LinkResourceFormat="$ID/JPEG" StoredState="Normal"/>` +
+    // A real exported .idml always stores an absolute file: URI (whatever
+    // the source file's actual path was at export time) — never a bare
+    // relative one — so this leads with a slash to match that syntax, even
+    // though the real resolved folder is wherever the .idml ends up sitting.
+    // InDesign relinks a stored path that does not resolve by searching the
+    // document's own folder and a Links/ subfolder next to it by filename,
+    // which is what actually makes this work once unzipped.
+    `<Link Self="${linkSelf}" LinkResourceURI="file:/${escapeXml(image.linkUri)}" LinkResourceFormat="$ID/JPEG" StoredState="Normal"/>` +
     `</Image>` +
     `</${tag}>`
   );
@@ -400,12 +409,11 @@ function buildPlaceholderItems(
 // -------------------------------------------------------------- assembly --
 
 const IDPKG_NS = 'http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging';
-// ASSUMPTION: a conservative, widely-supported DOM version (roughly InDesign
-// CS6) rather than a current one — IDML is meant to open in anything newer
-// than the version that wrote it, and picking an old version number is the
-// safer direction to be wrong in if this document ever meets an older copy
-// of InDesign.
-const DOM_VERSION = '8.0';
+// META-INF/container.xml is the OASIS Open Container Format container, not
+// an idPkg part — confirmed against a real InDesign-exported .idml, which is
+// also where this DOMVersion (a current-generation InDesign) comes from.
+const CONTAINER_NS = 'urn:oasis:names:tc:opendocument:xmlns:container';
+const DOM_VERSION = '20.4';
 
 function part(rootTag: string, inner: string): string {
   return (
@@ -517,15 +525,14 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
       `DocumentBleedTopOffset="${n(bleedPt)}" DocumentBleedBottomOffset="${n(bleedPt)}" ` +
       `DocumentBleedInsideOrLeftOffset="${n(bleedPt)}" DocumentBleedOutsideOrRightOffset="${n(bleedPt)}"/>`
   );
-  // ASSUMPTION: default paragraph/character styles wrapped in root style
-  // groups — every real IDML document carries these two, but the exact
-  // required child structure of the root groups is the least-verified corner
-  // of this whole file.
+  // Default paragraph/character styles wrapped in root style groups —
+  // matches a real exported .idml's Resources/Styles.xml exactly (that file
+  // declares NormalParagraphStyle directly, with no separate
+  // "[No paragraph style]" entry or BasedOn chain).
   const stylesXml = part(
     'Styles',
     `<RootParagraphStyleGroup Self="rpsg">` +
-      `<ParagraphStyle Self="ParagraphStyle/$ID/[No paragraph style]" Name="$ID/[No paragraph style]"/>` +
-      `<ParagraphStyle Self="ParagraphStyle/$ID/NormalParagraphStyle" Name="$ID/NormalParagraphStyle" BasedOn="ParagraphStyle/$ID/[No paragraph style]"/>` +
+      `<ParagraphStyle Self="ParagraphStyle/$ID/NormalParagraphStyle" Name="$ID/NormalParagraphStyle"/>` +
       `</RootParagraphStyleGroup>` +
       `<RootCharacterStyleGroup Self="rcsg">` +
       `<CharacterStyle Self="CharacterStyle/$ID/[No character style]" Name="$ID/[No character style]"/>` +
@@ -534,25 +541,26 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
 
   const designmap =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
-    `<Document DOMVersion="${DOM_VERSION}" Self="d" StoryList="${storySelfIds.join(' ')}" zeroPoint="0 0" ` +
-    `xmlns:idPkg="${IDPKG_NS}">` +
+    `<Document DOMVersion="${DOM_VERSION}" Self="d" StoryList="${storySelfIds.join(' ')}" ZeroPoint="0 0" ` +
+    `ActiveLayer="ua" xmlns:idPkg="${IDPKG_NS}">` +
     `<idPkg:Graphic src="Resources/Graphic.xml"/>` +
     `<idPkg:Fonts src="Resources/Fonts.xml"/>` +
     `<idPkg:Styles src="Resources/Styles.xml"/>` +
     `<idPkg:Preferences src="Resources/Preferences.xml"/>` +
     spreadFiles.map((s) => `<idPkg:Spread src="${s.name}"/>`).join('') +
     storyFiles.map((s) => `<idPkg:Story src="${s.name}"/>`).join('') +
-    `<Layer Self="ua" Name="Layer 1" Visible="true" Locked="false"/>` +
+    `<Layer Self="ua" Name="Layer 1" Visible="true" Locked="false" IgnoreWrap="false" ShowGuides="true" LockGuides="false" UI="true" Expendable="true" Printable="true"/>` +
     `</Document>`;
 
+  // The Open Container Format wrapper every IDML/INDD/INX package uses,
+  // confirmed against a real InDesign-exported .idml — its namespace is
+  // OASIS's, not Adobe's idPkg one designmap.xml and the resource parts use.
   const containerXml =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
-    `<container xmlns="${IDPKG_NS}"><rootfiles><rootfile full-path="designmap.xml"/></rootfiles></container>`;
+    `<container version="1.0" xmlns="${CONTAINER_NS}"><rootfiles><rootfile full-path="designmap.xml" media-type="text/xml"/></rootfiles></container>`;
 
   const zip = new JSZip();
-  // The one entry IDML requires stored, not deflated — see the note on
-  // idml.ts's own mimetype handling for why this matters for a zip reader
-  // that only checks the first entry, the way ePub readers do.
+  // Must be the first entry, stored rather than deflated, per the IDML spec.
   zip.file('mimetype', 'application/vnd.adobe.indesign-idml-package', { compression: 'STORE' });
   zip.file('META-INF/container.xml', containerXml);
   zip.file('designmap.xml', designmap);
