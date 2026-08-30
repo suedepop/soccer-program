@@ -32,6 +32,10 @@ export default function IdmlExportPanel() {
   const [job, setJob] = useState<ExportJob | null | 'loading'>('loading');
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  // For a quick round trip while checking whether InDesign accepts the file
+  // at all: one real sheet, no front/back matter, seconds instead of minutes
+  // — see renderProgramIdml's `maxSheets`.
+  const [testMode, setTestMode] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
 
@@ -70,7 +74,8 @@ export default function IdmlExportPanel() {
     setStarting(true);
     setStartError(null);
     try {
-      const res = await fetch('/api/admin/exports/idml', { method: 'POST' });
+      const qs = testMode ? '?maxSheets=1' : '';
+      const res = await fetch(`/api/admin/exports/idml${qs}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Failed to start (${res.status}).`);
       setJob(data.job);
@@ -105,6 +110,16 @@ export default function IdmlExportPanel() {
           </a>
         )}
       </div>
+
+      <label style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input
+          type="checkbox"
+          checked={testMode}
+          onChange={(e) => setTestMode(e.target.checked)}
+          disabled={running || starting}
+        />
+        Test with 1 page only (faster — for checking InDesign opens the file at all)
+      </label>
 
       {running && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

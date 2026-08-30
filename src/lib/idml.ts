@@ -329,6 +329,14 @@ export async function renderProgramIdml(
   opts?: {
     paidOnly?: boolean;
     /**
+     * Caps the export to the first N sheets and drops the front/back-matter
+     * placeholder pages, for a fast round-trip while debugging whether
+     * InDesign accepts the file at all — a whole book costs minutes per
+     * attempt; one real sheet costs seconds and still exercises the exact
+     * same render, geometry, and zip-assembly code the full export does.
+     */
+    maxSheets?: number;
+    /**
      * Called after each sheet's background render and again after each
      * sheet's page build, so `current` climbs from 0 to `total` twice as
      * fast as sheets themselves complete — the two phases run one after the
@@ -341,8 +349,9 @@ export async function renderProgramIdml(
   }
 ): Promise<Buffer> {
   const paidOnly = !!opts?.paidOnly;
-  const sheets = imposeSheets(listProgramAds(paidOnly));
-  const placeholders = paidOnly ? null : PROGRAM_PLACEHOLDERS;
+  const allSheets = imposeSheets(listProgramAds(paidOnly));
+  const sheets = opts?.maxSheets ? allSheets.slice(0, opts.maxSheets) : allSheets;
+  const placeholders = paidOnly || opts?.maxSheets ? null : PROGRAM_PLACEHOLDERS;
 
   // Both phases count toward one combined total, so the reported progress
   // is monotonic across both instead of restarting at the halfway point.

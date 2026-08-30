@@ -21,10 +21,13 @@ export const POST = handler(async (req: Request) => {
   const session = (await cookies()).get('whs_session')?.value;
   if (!session) return fail('Session missing.', 401);
 
-  const paidOnly = new URL(req.url).searchParams.get('paidOnly') === '1';
+  const params = new URL(req.url).searchParams;
+  const paidOnly = params.get('paidOnly') === '1';
+  const maxSheetsParam = params.get('maxSheets');
+  const maxSheets = maxSheetsParam ? Math.max(1, Number(maxSheetsParam) || 1) : undefined;
 
   try {
-    startIdmlExportJob({ userId: user.id, sessionCookie: session, paidOnly });
+    startIdmlExportJob({ userId: user.id, sessionCookie: session, paidOnly, maxSheets });
   } catch (err) {
     if (err instanceof ExportJobConflictError) return fail(err.message, 409);
     throw err;

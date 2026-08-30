@@ -108,6 +108,8 @@ export function startIdmlExportJob(opts: {
   userId: number;
   sessionCookie: string;
   paidOnly: boolean;
+  /** See renderProgramIdml — a fast, one-or-few-sheet round trip for debugging whether InDesign accepts the file at all. */
+  maxSheets?: number;
 }): void {
   const existing = getExportJob('idml');
   if (existing?.status === 'running') {
@@ -147,6 +149,7 @@ async function runIdmlExportJob(opts: {
   userId: number;
   sessionCookie: string;
   paidOnly: boolean;
+  maxSheets?: number;
 }): Promise<void> {
   const setProgress = (current: number, total: number, label: string) => {
     db()
@@ -157,6 +160,7 @@ async function runIdmlExportJob(opts: {
   try {
     const buffer = await renderProgramIdml(opts.sessionCookie, {
       paidOnly: opts.paidOnly,
+      maxSheets: opts.maxSheets,
       onProgress: setProgress,
     });
 
