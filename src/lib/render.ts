@@ -56,29 +56,40 @@ function baseUrl(): string {
  * font, a stalled image) — see its own comments — but nothing previously
  * bounded the browser-level calls around it: `browser.newPage()`, `page.goto`
  * beyond its own timeout, `page.pdf()`. If headless Chrome itself wedges
- * (typically OOM after enough renders share one process), those hang forever,
- * and because every render shares one `browser` instance, that one wedged
- * request quietly takes every *later* render down with it too — which is
- * what "the export keeps hanging" usually is in practice, not a single slow
- * page. This is generous enough to sit above a legitimate worst case (a 60s
- * goto plus a ~60s settle) without being so long a real hang goes unnoticed.
+ * (typically OOM after enough renders share one process), those hang forever.
+ * This is generous enough to sit above a legitimate worst case (a 60s goto
+ * plus a ~60s settle) without being so long a real hang goes unnoticed.
  */
 const RENDER_TIMEOUT_MS = 150_000;
 
+/**
+ * Each render gets its own incognito context — a separate cookie jar and
+ * page, torn down as a unit — rather than sharing the browser's single
+ * default context. Several renders now run at once for one export (an IDML
+ * or PDF book renders every sheet's background/page concurrently), and a
+ * context is cheap enough that isolating them costs nothing worth noticing.
+ *
+ * It also scopes a timeout's fallout: a stuck render's context is closed on
+ * its own, and every *other* concurrent render keeps going. Only if closing
+ * that one context itself hangs — the sign the browser process, not just this
+ * page, has actually wedged — does this fall back to dropping the whole
+ * shared browser, which does take every concurrently-running render down
+ * with it. That is the rarer case; a single slow page no longer is one.
+ */
 async function withPage<T>(
   sessionCookie: string,
   fn: (page: import('puppeteer').Page) => Promise<T>
 ): Promise<T> {
   const browser = await getBrowser();
-  const page = await browser.newPage();
+  const context = await browser.createBrowserContext();
   let timedOut = false;
 
   try {
-    const { hostname } = new URL(baseUrl());
-    await browser.setCookie({
+    const page = await context.newPage();
+    await page.setCookie({
       name: 'whs_session',
       value: sessionCookie,
-      domain: hostname,
+      domain: new URL(baseUrl()).hostname,
       path: '/',
       httpOnly: true,
     });
@@ -91,24 +102,19 @@ async function withPage<T>(
         }, RENDER_TIMEOUT_MS);
       }),
     ]);
-  } catch (err) {
-    if (timedOut) {
-      // The browser this page belongs to may be wedged, not just this one
-      // render — drop the shared instance so the next render starts a fresh
-      // Chrome instead of inheriting one that never recovers. This does mean
-      // any other render concurrently sharing it fails too (PDF_PAGE_CONCURRENCY
-      // runs several at once); a clear failure that can be retried beats every
-      // one of them hanging right alongside it.
+  } finally {
+    // A wedged context can make close() itself hang; don't let that turn into
+    // one more thing this call never returns from. If it does hang, the
+    // browser process itself is the more likely culprit, not just this one
+    // context — drop the shared instance so the next render starts a fresh
+    // Chrome instead of inheriting one that never recovers.
+    const closed = await Promise.race([
+      context.close().then(() => true).catch(() => false),
+      new Promise<boolean>((res) => setTimeout(() => res(false), 5_000)),
+    ]);
+    if (!closed && timedOut) {
       await closeBrowser().catch(() => {});
     }
-    throw err;
-  } finally {
-    // A wedged browser can make page.close() itself hang; don't let that turn
-    // into one more thing this call never returns from.
-    await Promise.race([
-      page.close().catch(() => {}),
-      new Promise<void>((res) => setTimeout(res, 5_000)),
-    ]);
   }
 }
 
