@@ -53,6 +53,17 @@ export interface DesignmapParams {
   activeLayerSelf: string;
   /** Self id of the very first page in the book — Section's PageStart. */
   firstPageSelf: string;
+  /**
+   * Total pages in the book — Section's Length. The real file this is
+   * templated from covered every page with one Section, and left at the
+   * real file's hardcoded value (1) this claimed a single-page numbering
+   * section in a book with many more pages than that — a real page-count
+   * mismatch against DocumentPreference's own PagesPerDocument, not just a
+   * cosmetic numbering quirk, and the likely cause of "Cannot open
+   * document" surfacing on a real multi-page book after it had already
+   * imported every image.
+   */
+  pageCount: number;
   domVersion: string;
 }
 
@@ -146,7 +157,7 @@ export function renderDesignmap(p: DesignmapParams): string {
     `\t</TextVariable>\n` +
     `\t${p.layers}\n` +
     `\t${p.spreadRefs}\n` +
-    `\t<Section Self="ub4" Length="1" Name="A" ContinueNumbering="false" IncludeSectionPrefix="false" PageNumberStart="1" Marker="" PageStart="${p.firstPageSelf}" SectionPrefix="A">\n` +
+    `\t<Section Self="ub4" Length="${p.pageCount}" Name="A" ContinueNumbering="false" IncludeSectionPrefix="false" PageNumberStart="1" Marker="" PageStart="${p.firstPageSelf}" SectionPrefix="A">\n` +
     `\t\t<Properties>\n` +
     `\t\t\t<PageNumberStyle type="enumeration">Arabic</PageNumberStyle>\n` +
     `\t\t</Properties>\n` +

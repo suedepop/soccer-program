@@ -557,6 +557,7 @@ export async function buildIdml(pages: PageSpec[], opts: BuildIdmlOptions): Prom
     layers: `<Layer Self="ua" Name="Layer 1" Visible="true" Locked="false" IgnoreWrap="false" ShowGuides="true" LockGuides="false" UI="true" Expendable="true" Printable="true" />`,
     activeLayerSelf: 'ua',
     firstPageSelf,
+    pageCount: pages.length,
     domVersion: DOM_VERSION,
   });
 
