@@ -1,9 +1,53 @@
 import { notFound } from 'next/navigation';
-import AdCanvas from '@/components/AdCanvas';
+import AdCanvas, { type AdCanvasProps } from '@/components/AdCanvas';
 import { requireAdmin } from '@/lib/auth';
 import { listProgramAds } from '@/lib/ads';
 import { imposeSheets } from '@/lib/impose';
 import { BLEED_IN, CSS_DPI, SHEET_TRIM_IN, SHEET_BLEED_IN } from '@/lib/config';
+
+/**
+ * Calls AdCanvas directly rather than writing `<AdCanvas {...props} />` —
+ * still a plain function call React can render the returned tree from
+ * normally, but one that happens *now*, in this try, instead of later inside
+ * React's own reconciliation, where a throw could not be caught here at all.
+ * Safe only because AdCanvas itself calls no hooks (confirmed: it is a pure
+ * function down to its own return); anything it renders via ordinary JSX —
+ * BackgroundArt, RichText — still goes through React's normal render path
+ * once this returns.
+ *
+ * One ad's data should not cost the whole sheet its `data-print-ready`,
+ * taking every other ad on it — and, via the per-sheet render this fronts,
+ * nothing else in the book — down over a single bad field. The failure
+ * still needs to be loud, though: this ad prints exactly as a red box saying
+ * so, in the book itself, rather than silently going blank.
+ */
+function renderAdSafely(adId: number, props: AdCanvasProps) {
+  try {
+    return AdCanvas(props);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          textAlign: 'center',
+          padding: 10,
+          background: '#fceaea',
+          color: '#7a1414',
+          fontSize: 11,
+          fontFamily: 'monospace',
+          overflow: 'hidden',
+        }}
+      >
+        Ad #{adId} failed to render: {message}
+      </div>
+    );
+  }
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -89,7 +133,7 @@ export default async function PrintProgramPage({
               >
                 {/* Same as /print/ad: this is the book itself, not a preview
                     of it, so no watermark goes on a licensed photo. */}
-                <AdCanvas ad={p.ad} scale={1} print />
+                {renderAdSafely(p.ad.id, { ad: p.ad, scale: 1, print: true })}
               </div>
             ));
 
@@ -152,7 +196,7 @@ export default async function PrintProgramPage({
                     overflow: 'hidden',
                   }}
                 >
-                  <AdCanvas ad={p.ad} scale={1} print backgroundOnly />
+                  {renderAdSafely(p.ad.id, { ad: p.ad, scale: 1, print: true, backgroundOnly: true })}
                 </div>
               ))}
             </div>

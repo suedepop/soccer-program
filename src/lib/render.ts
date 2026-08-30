@@ -146,8 +146,53 @@ async function withPageAttempt<T>(
   }
 }
 
+/**
+ * Trims a page's raw text down to something a one-line error can carry —
+ * collapsed whitespace, capped length. Used for both an HTTP error body and a
+ * live DOM's content, so whichever one actually has the interesting text
+ * (Next.js embeds a server error's message in either, depending on exactly
+ * how the page failed) makes it into the thrown error instead of a bare
+ * "the print page never became ready".
+ */
+function snippet(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+/**
+ * A non-2xx response almost always means the /print/* route itself threw for
+ * this specific ad's data, not that the page loaded slowly — and it is worth
+ * catching here, before `settle()`'s 30s selector wait, both because it is
+ * faster and because the response body still has whatever Next.js said about
+ * the failure, which `page.content()` after a client-side error overlay takes
+ * over often does not.
+ */
+async function assertGotoOk(
+  response: import('puppeteer').HTTPResponse | null,
+  page: import('puppeteer').Page
+): Promise<void> {
+  const status = response?.status();
+  if (status && status < 400) return;
+  const body = await response
+    ?.text()
+    .then(snippet)
+    .catch(() => '');
+  throw new Error(
+    `${page.url()} returned ${status ?? 'no response'}${body ? ` — ${body}` : ''}`
+  );
+}
+
 async function settle(page: import('puppeteer').Page) {
-  await page.waitForSelector('[data-print-ready]', { timeout: 30_000 });
+  try {
+    await page.waitForSelector('[data-print-ready]', { timeout: 30_000 });
+  } catch (err) {
+    // Reaching here despite assertGotoOk means the *initial* response was
+    // fine — so this is either a genuinely slow first paint, or something
+    // failed after the fact (a client-side exception). Either way, whatever
+    // the page actually rendered is more useful than the timeout itself.
+    const html = await page.content().catch(() => '');
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new Error(`${page.url()} never became print-ready (${reason})${html ? ` — ${snippet(html)}` : ''}`);
+  }
   await page.evaluate(async () => {
     const FONTS_TIMEOUT_MS = 15_000;
     const IMAGE_TIMEOUT_MS = 15_000;
@@ -191,10 +236,11 @@ export async function renderAdPng(adId: number, size: AdSize, sessionCookie: str
 
   return withPage(sessionCookie, async (page) => {
     await page.setViewport({ width, height, deviceScaleFactor: PRINT_SCALE });
-    await page.goto(`${baseUrl()}/print/ad/${adId}`, {
+    const response = await page.goto(`${baseUrl()}/print/ad/${adId}`, {
       waitUntil: 'networkidle0',
       timeout: 60_000,
     });
+    await assertGotoOk(response, page);
     await settle(page);
     const buf = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
     return Buffer.from(buf);
@@ -253,10 +299,11 @@ export async function renderProgramPagePdf(
       height: Math.round(SHEET_BLEED_IN.heightIn * CSS_DPI),
       deviceScaleFactor: 1,
     });
-    await page.goto(`${baseUrl()}/print/program?${qs}`, {
+    const response = await page.goto(`${baseUrl()}/print/program?${qs}`, {
       waitUntil: 'networkidle0',
       timeout: 60_000,
     });
+    await assertGotoOk(response, page);
     await settle(page);
     const pdf = await page.pdf({
       width: `${SHEET_BLEED_IN.widthIn}in`,
@@ -341,10 +388,11 @@ export async function renderProgramPagePng(
 
   return withPage(sessionCookie, async (page) => {
     await page.setViewport({ width, height, deviceScaleFactor: PRINT_SCALE });
-    await page.goto(`${baseUrl()}/print/program?${qs}`, {
+    const response = await page.goto(`${baseUrl()}/print/program?${qs}`, {
       waitUntil: 'networkidle0',
       timeout: 60_000,
     });
+    await assertGotoOk(response, page);
     await settle(page);
     const buf = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
     return Buffer.from(buf);
@@ -376,10 +424,11 @@ export async function renderProgramPageBackgroundPng(
 
   return withPage(sessionCookie, async (page) => {
     await page.setViewport({ width, height, deviceScaleFactor: PRINT_SCALE });
-    await page.goto(`${baseUrl()}/print/program?${qs}`, {
+    const response = await page.goto(`${baseUrl()}/print/program?${qs}`, {
       waitUntil: 'networkidle0',
       timeout: 60_000,
     });
+    await assertGotoOk(response, page);
     await settle(page);
     const buf = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width, height } });
     return Buffer.from(buf);
