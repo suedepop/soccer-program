@@ -46,6 +46,21 @@ export function db(): Database.Database {
     console.warn('[db] Could not seed the placeholder photo:', err);
   }
 
+  // A job left 'running' from before this boot has no process still working
+  // on it — the async function driving it lived only in the previous one's
+  // memory — so it would otherwise sit "running" forever with nothing ever
+  // going to finish it.
+  try {
+    const stale = conn
+      .prepare(`UPDATE export_jobs SET status = 'failed', error_message = ?, finished_at = datetime('now') WHERE status = 'running'`)
+      .run('Lost track of this export — the server restarted while it was running. Start a new one.');
+    if (stale.changes > 0) {
+      console.log(`[db] Marked ${stale.changes} export job(s) failed after a restart`);
+    }
+  } catch (err) {
+    console.warn('[db] Could not reconcile stale export jobs:', err);
+  }
+
   _db = conn;
 
   // Say out loud which database is open. Silently starting a fresh one is the
@@ -147,6 +162,28 @@ function migrate(conn: Database.Database) {
       -- 1 fills the slot exactly. Larger crops in.
       zoom       REAL NOT NULL DEFAULT 1,
       PRIMARY KEY (ad_id, slot)
+    );
+
+    -- A long-running export (the IDML book, currently) tracked in the
+    -- background instead of held open on one HTTP request — see
+    -- lib/exportJobs.ts. 'type' is the primary key rather than an
+    -- autoincrementing id on purpose: only the most recent run of each kind
+    -- of export is ever kept, so "start a new one" is just replacing this
+    -- row (and the file it points at) outright, with nothing to prune.
+    CREATE TABLE IF NOT EXISTS export_jobs (
+      type              TEXT PRIMARY KEY,
+      status            TEXT NOT NULL,
+      paid_only         INTEGER NOT NULL DEFAULT 0,
+      progress_current  INTEGER NOT NULL DEFAULT 0,
+      progress_total    INTEGER NOT NULL DEFAULT 0,
+      progress_label    TEXT NOT NULL DEFAULT '',
+      error_message     TEXT,
+      -- Relative to DATA_DIR; set only once status = 'succeeded'.
+      result_path       TEXT,
+      result_bytes      INTEGER,
+      created_by        INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+      finished_at       TEXT
     );
   `);
 

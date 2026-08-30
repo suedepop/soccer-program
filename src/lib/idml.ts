@@ -326,29 +326,61 @@ async function buildSheetPage(sheet: Sheet, backgroundPng: Buffer, sheetIndex: n
  */
 export async function renderProgramIdml(
   sessionCookie: string,
-  opts?: { paidOnly?: boolean }
+  opts?: {
+    paidOnly?: boolean;
+    /**
+     * Called after each sheet's background render and again after each
+     * sheet's page build, so `current` climbs from 0 to `total` twice as
+     * fast as sheets themselves complete — the two phases run one after the
+     * other (see below), not interleaved, but progress is still meant to
+     * read as one steadily climbing number rather than resetting partway
+     * through. Never awaited; a slow or throwing callback must not affect
+     * the export itself.
+     */
+    onProgress?: (current: number, total: number, label: string) => void;
+  }
 ): Promise<Buffer> {
   const paidOnly = !!opts?.paidOnly;
   const sheets = imposeSheets(listProgramAds(paidOnly));
   const placeholders = paidOnly ? null : PROGRAM_PLACEHOLDERS;
 
+  // Both phases count toward one combined total, so the reported progress
+  // is monotonic across both instead of restarting at the halfway point.
+  const totalUnits = sheets.length * 2;
+  let doneUnits = 0;
+  const reportProgress = (label: string) => {
+    doneUnits += 1;
+    opts?.onProgress?.(doneUnits, totalUnits, label);
+  };
+
   const backgroundPngs = await mapWithConcurrency(sheets.length, BACKGROUND_CONCURRENCY, (i) =>
-    renderProgramPageBackgroundPng(i, sessionCookie, { paidOnly }).catch((err) => {
-      // Sheet index alone is useless to report back — nobody counts sheets by
-      // hand. Naming the ads on it turns "render timed out" into something a
-      // bug report (or a retry after trimming that ad's photos) can act on.
-      const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
-    })
+    renderProgramPageBackgroundPng(i, sessionCookie, { paidOnly })
+      .then((buf) => {
+        reportProgress(`Rendered background ${i + 1} of ${sheets.length}`);
+        return buf;
+      })
+      .catch((err) => {
+        // Sheet index alone is useless to report back — nobody counts sheets
+        // by hand. Naming the ads on it turns "render timed out" into
+        // something a bug report (or a retry after trimming that ad's
+        // photos) can act on.
+        const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
+      })
   );
 
   const sheetResults = await mapWithConcurrency(sheets.length, SHEET_CONCURRENCY, (i) =>
-    buildSheetPage(sheets[i], backgroundPngs[i], i).catch((err) => {
-      const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
-    })
+    buildSheetPage(sheets[i], backgroundPngs[i], i)
+      .then((result) => {
+        reportProgress(`Built page ${i + 1} of ${sheets.length}`);
+        return result;
+      })
+      .catch((err) => {
+        const names = sheets[i].map((p) => p.ad.playerName || `ad #${p.ad.id}`).join(', ');
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new Error(`Sheet ${i + 1} of ${sheets.length} (${names}): ${reason}`);
+      })
   );
 
   const pages: PageSpec[] = [];
@@ -364,6 +396,8 @@ export async function renderProgramIdml(
   for (const label of placeholders?.after ?? []) {
     pages.push({ images: [], texts: [], placeholderLabel: label });
   }
+
+  opts?.onProgress?.(totalUnits, totalUnits, 'Assembling the package…');
 
   const idmlBuffer = await buildIdml(pages, {
     trimWIn: SHEET_TRIM_IN.widthIn,

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import AdCanvas from '@/components/AdCanvas';
 import AdminAdControls from '@/components/AdminAdControls';
 import AdminPrice from '@/components/AdminPrice';
+import IdmlExportPanel from '@/components/IdmlExportPanel';
 import ProgramPdfExport from '@/components/ProgramPdfExport';
 import StatusBadge from '@/components/StatusBadge';
 import { currentUser } from '@/lib/auth';
@@ -139,12 +140,8 @@ export default async function AdminPage({
           This can take a few minutes to render — it screenshots every sheet's background and
           resamples every photo.
         </p>
-        <div className="row">
-          <a className="btn btn-secondary" href="/api/admin/program/idml">
-            Program IDML (.zip)
-          </a>
-        </div>
-        <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, marginBottom: 0 }}>
+        <IdmlExportPanel />
+        <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10, marginBottom: 0 }}>
           The download is a .zip, not a bare .idml — InDesign links to photos and page backgrounds
           by file path rather than embedding them, so they ship in a sibling Links/ folder. Unzip
           it fully and open weir-high-soccer-program.idml from inside that same folder.
