@@ -63,8 +63,16 @@ class Ids {
 
 // ------------------------------------------------------------------ color --
 
-function hexToRgb(hex: string): [number, number, number] {
-  const h = hex.replace('#', '');
+// backgrounds.ts's colors{} fields are almost always hex, but a few
+// (photoFrame, for a handful of backgrounds) are `rgba(r,g,b,a)` CSS strings
+// instead — IDML's Color swatch has no alpha channel, so alpha is simply
+// dropped, same as it already is for any translucency baked into a hex value.
+function parseColorToRgb(color: string): [number, number, number] {
+  const rgbMatch = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*[\d.]+\s*)?\)/i);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
+  }
+  const h = color.replace('#', '');
   const full = h.length === 3
     ? h.split('').map((c) => c + c).join('')
     : h.padEnd(6, '0').slice(0, 6);
@@ -88,7 +96,7 @@ class ColorRegistry {
   toXml(): string {
     const entries = [...this.byHex.entries()]
       .map(([hex, self]) => {
-        const [r, g, b] = hexToRgb(hex);
+        const [r, g, b] = parseColorToRgb(hex);
         return `<Color Self="${self}" Model="Process" Space="RGB" ColorValue="${r} ${g} ${b}" Name="${escapeXml(hex)}"/>`;
       })
       .join('');
