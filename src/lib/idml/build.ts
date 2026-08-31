@@ -53,9 +53,24 @@ function escapeXml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Every Self id in the document comes out of one counter, so none collide. */
+/**
+ * Every Self id in the document comes out of one counter, so none collide —
+ * except designmapTemplate.ts's boilerplate (borrowed verbatim from a real
+ * InDesign export) hardcodes a handful of its own "u"-prefixed Self ids,
+ * e.g. Self="u369" through Self="u371" for its CrossReferenceFormats. Those
+ * only look like decimal numbers; a real InDesign document's ids are
+ * hex-ish opaque tokens, and that particular real file happened to assign
+ * that range to boilerplate we now ship statically. A small test book never
+ * ran this counter past a few hundred, so it never collided — but a real
+ * production book (dozens of sheets, hundreds of stories) does, and once it
+ * does, InDesign sees a duplicate Self id and refuses the file right after
+ * it finishes importing images (the point where it wires up the object
+ * graph). Starting well clear of every static id the template uses (the
+ * highest is u371 = 371) makes a collision effectively impossible for any
+ * realistic book size.
+ */
 class Ids {
-  private next = 1;
+  private next = 100000;
   make(prefix: string): string {
     return `${prefix}${this.next++}`;
   }
